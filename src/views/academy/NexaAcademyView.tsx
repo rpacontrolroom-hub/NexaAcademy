@@ -460,6 +460,17 @@ const adminNavItems = [
   { key: "admin-certificados", label: "Certificados", icon: Award },
 ];
 const adminNavFlat = adminNavItems.flatMap((item) => [item, ...(item.children ?? [])]);
+// Painel do professor: só os próprios treinamentos e os quizzes/provas deles.
+const professorNavItems = [
+  {
+    key: "admin-treinamentos", label: "Meus treinamentos", icon: GraduationCap,
+    children: [
+      { key: "admin-quizzes", label: "Quizzes", icon: HelpCircle },
+      { key: "admin-provas", label: "Provas finais", icon: ClipboardCheck },
+    ],
+  },
+];
+const professorNavFlat = professorNavItems.flatMap((item) => [item, ...(item.children ?? [])]);
 
 /* ---------------- Ícones dos treinamentos (coluna treinamentos.icone) ---------------- */
 const iconMap = { Workflow, Database, Code2, Network, Cpu, ShieldCheck, BookOpen };
@@ -609,6 +620,9 @@ export default function NexaAcademy() {
   const userId = user?.id;
   const { data: perfil, isLoading: perfilLoading } = usePerfil(userId);
   const isAdmin = perfil?.perfil === "administrador" && perfil?.status === "ativo";
+  // Professor entra no painel só para criar e editar os próprios treinamentos (aprovados por um admin).
+  const isProfessor = !isAdmin && perfil?.perfil === "professor" && perfil?.status === "ativo";
+  const podePainel = isAdmin || isProfessor;
 
   const [mode, setMode] = useState("app"); // 'app' | 'admin'
   const [active, setActive] = useState("dashboard");
@@ -647,11 +661,16 @@ export default function NexaAcademy() {
   }, [userId]);
 
   useEffect(() => {
-    if (!isAdmin && mode === "admin") setMode("app");
-  }, [isAdmin, mode]);
+    if (!podePainel && mode === "admin") setMode("app");
+  }, [podePainel, mode]);
+
+  useEffect(() => {
+    if (isProfessor && !professorNavFlat.some((n) => n.key === adminActive)) setAdminActive("admin-treinamentos");
+  }, [isProfessor, adminActive]);
 
   // --- Dados ---
   const inAdmin = isAdmin && mode === "admin";
+  const inPainel = podePainel && mode === "admin";
   const { data: categoriasDb = [] } = useCategorias(!!userId);
   const { data: treinamentosDb = [] } = useTreinamentos(!!userId);
   const { data: matriculas = [] } = useMatriculas(userId);
@@ -675,7 +694,10 @@ export default function NexaAcademy() {
     () => treinamentosDb.map((t) => ({ ...t, icon: iconMap[t.icone] ?? BookOpen, progress: Math.round(progressoPorTreinamento.get(t.id)?.progresso ?? 0) })),
     [treinamentosDb, progressoPorTreinamento],
   );
-  const courses = useMemo(() => adminTrainings.filter((t) => t.status === "ativo"), [adminTrainings]);
+  const courses = useMemo(() => adminTrainings.filter((t) => t.status === "ativo" && t.aprovacao === "aprovado"), [adminTrainings]);
+  // Painel: o admin gerencia todos; o professor, só os que ele criou.
+  const painelTrainings = useMemo(() => (isAdmin ? adminTrainings : adminTrainings.filter((t) => t.createdBy === userId)), [isAdmin, adminTrainings, userId]);
+  const aguardandoAprovacao = painelTrainings.filter((t) => t.aprovacao === "em_analise").length;
   // Catálogo dos alunos: `courses` (ativos) menos os marcados como não listados, que seguem acessíveis por matrícula/trilha.
   const catalogo = useMemo(() => courses.filter((t) => !t.naoListado), [courses]);
   // Só aparecem no filtro as categorias que têm algum treinamento no catálogo.
@@ -705,7 +727,7 @@ export default function NexaAcademy() {
     id: u.id,
     name: u.nome,
     email: u.email,
-    perfil: u.perfil === "administrador" ? "Administrador" : "Usuário",
+    perfil: u.perfil === "administrador" ? "Administrador" : u.perfil === "professor" ? "Professor" : "Usuário",
     perfilDb: u.perfil,
     perfilConteudoId: u.perfil_conteudo_id ?? "",
     status: u.status,
@@ -781,8 +803,8 @@ export default function NexaAcademy() {
   const [showTreinamentoModal, setShowTreinamentoModal] = useState(false);
   const [editandoTreinoIdx, setEditandoTreinoIdx] = useState(null);
   // Quizzes do treinamento em edição, para os itens do tipo quiz.
-  const { data: quizzesAdmin = [] } = useQuizzesAdmin(inAdmin);
-  const treinoEmEdicaoId = editandoTreinoIdx !== null ? adminTrainings[editandoTreinoIdx]?.id : null;
+  const { data: quizzesAdmin = [] } = useQuizzesAdmin(inPainel);
+  const treinoEmEdicaoId = editandoTreinoIdx !== null ? painelTrainings[editandoTreinoIdx]?.id : null;
   const quizzesDoTreino = treinoEmEdicaoId ? quizzesAdmin.filter((q) => q.treinamento_id === treinoEmEdicaoId) : [];
   const [menuTreinoIdx, setMenuTreinoIdx] = useState(null);
   const [salvandoTreino, setSalvandoTreino] = useState(false);
@@ -923,8 +945,9 @@ export default function NexaAcademy() {
   }
 
   async function editarTreinamento(idx) {
-    const t = adminTrainings[idx];
+    const t = painelTrainings[idx];
     setMenuTreinoIdx(null);
+    if (isProfessor && t.aprovacao === "aprovado") return toast.error("Treinamento aprovado não pode mais ser editado pelo professor. Peça a alteração a um administrador.");
     try {
       const modulos = await repo.fetchTreinamentoParaEdicao(t.id);
       setNovoTreino({
@@ -950,17 +973,36 @@ export default function NexaAcademy() {
   }
 
   async function excluirTreinamento(idx) {
-    const t = adminTrainings[idx];
+    const t = painelTrainings[idx];
+    if (isProfessor && t.aprovacao === "aprovado") {
+      setMenuTreinoIdx(null);
+      return toast.error("Treinamento aprovado não pode ser excluído pelo professor. Fale com um administrador.");
+    }
     setMenuTreinoIdx(null);
     if (!window.confirm(`Excluir o treinamento "${t.title}"? Módulos, aulas, progresso dos alunos e certificados vinculados também serão removidos.`)) return;
     const ok = await executar(() => repo.excluirTreinamento(t.id, t.title), "Treinamento excluído");
     if (ok) invalidar(keys.treinamentos, keys.adminResumo, keys.logs, ["matriculas"]);
   }
 
+  async function definirAprovacao(idx, aprovacao) {
+    const t = painelTrainings[idx];
+    setMenuTreinoIdx(null);
+    let motivo = "";
+    if (aprovacao === "recusado") {
+      motivo = window.prompt(`Por que "${t.title}" vai voltar para ajustes? O professor recebe esse motivo.`) ?? "";
+      if (!motivo.trim()) return toast.error("Informe o motivo para recusar.");
+    }
+    const ok = await executar(
+      () => repo.definirAprovacaoTreinamento(t.id, t.title, aprovacao, motivo),
+      aprovacao === "aprovado" ? "Treinamento aprovado e liberado para os alunos" : "Treinamento devolvido ao professor",
+    );
+    if (ok) invalidar(keys.treinamentos, keys.logs);
+  }
+
   async function salvarTreinamento() {
     setTentouSalvarTreino(true);
     if (!podeSalvarTreino || !categoriaValida || salvandoTreino) return;
-    const existente = editandoTreinoIdx !== null ? adminTrainings[editandoTreinoIdx] : null;
+    const existente = editandoTreinoIdx !== null ? painelTrainings[editandoTreinoIdx] : null;
     const draft = { ...novoTreino, dur: duracaoEfetiva, modulos: academyController.sanitizeModules(novoTreino.modulos) };
     setSalvandoTreino(true);
     const ok = await executar(
@@ -970,7 +1012,7 @@ export default function NexaAcademy() {
           : categoriasDb.find((c) => c.nome === novoTreino.cat)?.id ?? null;
         await repo.salvarTreinamento(draft, categoriaId, existente?.id);
       },
-      existente ? "Treinamento atualizado" : "Treinamento cadastrado",
+      isProfessor ? "Treinamento enviado para aprovação de um administrador" : existente ? "Treinamento atualizado" : "Treinamento cadastrado",
     );
     setSalvandoTreino(false);
     if (ok) {
@@ -1076,7 +1118,7 @@ export default function NexaAcademy() {
   const filtered = termoBusca
     ? porCategoria.filter((c) => `${c.title} ${c.cat} ${c.desc}`.toLocaleLowerCase("pt-BR").includes(termoBusca))
     : porCategoria;
-  const navItems = mode === "admin" ? adminNavItems : userNavItems;
+  const navItems = mode === "admin" ? (isProfessor ? professorNavItems : adminNavItems) : userNavItems;
 
   function abrirCurso(courseId, lessonId = null) {
     const id = courseId ?? continuar?.curso?.id ?? catalogo[0]?.id;
@@ -1188,7 +1230,7 @@ export default function NexaAcademy() {
 
         {visualOceano && <div className="nexa-lado-frase">Aprender<br /><em>é crescer.</em><br />junto.</div>}
         <div className="nexa-sidebar-footer">
-          {isAdmin && <div
+          {podePainel && <div
             className="nexa-mode-switch"
             style={
               mode === "app"
@@ -1198,7 +1240,7 @@ export default function NexaAcademy() {
             onClick={() => setMode(mode === "app" ? "admin" : "app")}
           >
             {mode === "app" ? <Shield size={14} /> : <ArrowLeft size={14} />}
-            {mode === "app" ? "Painel Administrativo" : "Voltar ao App"}
+            {mode === "app" ? (isProfessor ? "Painel do Professor" : "Painel Administrativo") : "Voltar ao App"}
           </div>}
         </div>
       </aside>
@@ -1808,13 +1850,20 @@ export default function NexaAcademy() {
                             <>
                               <div onClick={() => setMenuUsuarioId(null)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
                               <div style={{ position: "absolute", top: "100%", right: 8, marginTop: 4, background: palette.bgPanel, border: `1px solid ${palette.borderStrong}`, borderRadius: 10, boxShadow: "0 10px 30px rgba(0,0,0,0.15)", minWidth: 190, zIndex: 41, overflow: "hidden" }}>
-                                <button
-                                  type="button"
-                                  onClick={() => alterarUsuario(u, { perfil: u.perfilDb === "administrador" ? "usuario" : "administrador" })}
-                                  style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", background: "transparent", border: "none", color: palette.textPrimary, padding: "9px 12px", fontSize: 12.5, cursor: "pointer", textAlign: "left" }}
-                                >
-                                  <Shield size={13} color={palette.cyan} /> {u.perfilDb === "administrador" ? "Tornar usuário" : "Tornar administrador"}
-                                </button>
+                                {[
+                                  { valor: "usuario", rotulo: "Tornar aluno", Icone: User },
+                                  { valor: "professor", rotulo: "Tornar professor", Icone: GraduationCap },
+                                  { valor: "administrador", rotulo: "Tornar administrador", Icone: Shield },
+                                ].filter((op) => op.valor !== u.perfilDb).map(({ valor, rotulo, Icone }, idx) => (
+                                  <button
+                                    key={valor}
+                                    type="button"
+                                    onClick={() => alterarUsuario(u, { perfil: valor })}
+                                    style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", background: "transparent", border: "none", color: palette.textPrimary, padding: "9px 12px", fontSize: 12.5, cursor: "pointer", textAlign: "left", borderTop: idx ? `1px solid ${palette.border}` : "none" }}
+                                  >
+                                    <Icone size={13} color={palette.cyan} /> {rotulo}
+                                  </button>
+                                ))}
                                 <button
                                   type="button"
                                   onClick={() => alterarUsuario(u, { status: u.status === "ativo" ? "inativo" : "ativo" })}
@@ -1846,16 +1895,24 @@ export default function NexaAcademy() {
             <>
               <div style={{ marginBottom: 18, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div>
-                  <h1 className="nexa-heading" style={{ fontSize: 24, fontWeight: 700, margin: 0 }}>Treinamentos</h1>
-                  <p style={{ color: palette.textMuted, fontSize: 13, marginTop: 4 }}>{adminTrainings.length} treinamentos cadastrados na plataforma</p>
+                  <h1 className="nexa-heading" style={{ fontSize: 24, fontWeight: 700, margin: 0 }}>{isProfessor ? "Meus treinamentos" : "Treinamentos"}</h1>
+                  <p style={{ color: palette.textMuted, fontSize: 13, marginTop: 4 }}>
+                    {isProfessor
+                      ? "Ao salvar, o treinamento vai para a aprovação de um administrador e só aparece para os alunos depois de aprovado."
+                      : `${painelTrainings.length} treinamentos cadastrados na plataforma`}
+                    {!isProfessor && aguardandoAprovacao > 0 && <strong style={{ color: palette.amber, marginLeft: 8 }}>· {aguardandoAprovacao} aguardando aprovação</strong>}
+                  </p>
                 </div>
                 <button className="nexa-btn-primary" onClick={abrirNovoTreino}><PlusCircle size={15} /> Novo treinamento</button>
               </div>
               <div className="nexa-card" style={{ padding: 18 }}>
                 <table className="nexa-table">
-                  <thead><tr><th>Título</th><th>Categoria</th><th>Nível</th><th>Duração</th><th>Alunos</th><th>Status</th><th></th></tr></thead>
+                  <thead><tr><th>Título</th><th>Categoria</th><th>Nível</th><th>Duração</th><th>Alunos</th><th>Status</th><th>Aprovação</th><th></th></tr></thead>
                   <tbody>
-                    {adminTrainings.map((t, i) => {
+                    {painelTrainings.length === 0 && (
+                      <tr><td colSpan={8} style={{ color: palette.textMuted, textAlign: "center", padding: 24 }}>{isProfessor ? "Você ainda não criou nenhum treinamento." : "Nenhum treinamento cadastrado."}</td></tr>
+                    )}
+                    {painelTrainings.map((t, i) => {
                       const Icon = t.icon;
                       return (
                         <tr key={i}>
@@ -1872,6 +1929,11 @@ export default function NexaAcademy() {
                           <td style={{ color: palette.textMuted }}>{t.dur}</td>
                           <td>{t.alunos}</td>
                           <td><span className="nexa-status-dot" style={{ background: t.status === "ativo" ? palette.green : palette.textFaint }} />{t.status === "ativo" ? "Ativo" : "Inativo"}{t.naoListado && <span style={{ marginLeft: 8, fontSize: 10.5, color: palette.textFaint }}>· Não listado</span>}</td>
+                          <td>
+                            <span className="nexa-status-dot" style={{ background: t.aprovacao === "aprovado" ? palette.green : t.aprovacao === "recusado" ? "#F2596B" : palette.amber }} />
+                            {t.aprovacao === "aprovado" ? "Aprovado" : t.aprovacao === "recusado" ? "Recusado" : "Em análise"}
+                            {t.aprovacao === "recusado" && t.aprovacaoMotivo && <div style={{ fontSize: 10.5, color: palette.textFaint, marginTop: 2, maxWidth: 220 }}>Motivo: {t.aprovacaoMotivo}</div>}
+                          </td>
                           <td style={{ position: "relative", textAlign: "right" }}>
                             <button
                               type="button"
@@ -1895,6 +1957,24 @@ export default function NexaAcademy() {
                                     minWidth: 150, zIndex: 41, overflow: "hidden",
                                   }}
                                 >
+                                  {isAdmin && t.aprovacao !== "aprovado" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => definirAprovacao(i, "aprovado")}
+                                      style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", background: "transparent", border: "none", color: palette.textPrimary, padding: "9px 12px", fontSize: 12.5, cursor: "pointer", textAlign: "left", borderBottom: `1px solid ${palette.border}` }}
+                                    >
+                                      <CheckCircle2 size={13} color={palette.green} /> Aprovar
+                                    </button>
+                                  )}
+                                  {isAdmin && t.aprovacao === "em_analise" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => definirAprovacao(i, "recusado")}
+                                      style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", background: "transparent", border: "none", color: palette.textPrimary, padding: "9px 12px", fontSize: 12.5, cursor: "pointer", textAlign: "left", borderBottom: `1px solid ${palette.border}` }}
+                                    >
+                                      <X size={13} color="#F2596B" /> Recusar
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => editarTreinamento(i)}
@@ -1944,10 +2024,10 @@ export default function NexaAcademy() {
           {mode === "admin" && adminActive === "admin-perfis" && <AdminPerfisView trainings={adminTrainings} usuariosPorPerfil={usuariosPorPerfil} />}
 
           {/* ---------- ADMIN: QUIZZES ---------- */}
-          {mode === "admin" && adminActive === "admin-quizzes" && <AdminQuizzesView key="quiz" modo="quiz" trainings={adminTrainings} />}
+          {mode === "admin" && adminActive === "admin-quizzes" && <AdminQuizzesView key="quiz" modo="quiz" trainings={isProfessor ? painelTrainings.filter((t) => t.aprovacao !== "aprovado") : painelTrainings} somenteDosTreinamentos={isProfessor} />}
 
           {/* ---------- ADMIN: PROVAS FINAIS ---------- */}
-          {mode === "admin" && adminActive === "admin-provas" && <AdminQuizzesView key="prova" modo="prova" trainings={adminTrainings} />}
+          {mode === "admin" && adminActive === "admin-provas" && <AdminQuizzesView key="prova" modo="prova" trainings={isProfessor ? painelTrainings.filter((t) => t.aprovacao !== "aprovado") : painelTrainings} somenteDosTreinamentos={isProfessor} />}
 
           {/* ---------- ADMIN: outras seções (placeholder) ---------- */}
           {mode === "admin" && !["admin-dashboard", "admin-usuarios", "admin-perfis", "admin-treinamentos", "admin-certificados", "admin-trilhas", "admin-quizzes", "admin-provas"].includes(adminActive) && (

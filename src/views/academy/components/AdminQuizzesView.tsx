@@ -27,6 +27,8 @@ const quizCss = `
 
 interface AdminQuizzesViewProps {
   trainings: { id: string; title: string }[];
+  /** Professor: mostra só os quizzes dos treinamentos recebidos (os dele). */
+  somenteDosTreinamentos?: boolean;
   /** "quiz": quizzes dentro das aulas. "prova": prova final do treinamento (quiz sem aula, uma por treinamento). */
   modo?: "quiz" | "prova";
 }
@@ -42,7 +44,7 @@ const formInicial = {
 
 const MAX_ALTERNATIVAS = 6;
 
-export default function AdminQuizzesView({ trainings, modo = "quiz" }: AdminQuizzesViewProps) {
+export default function AdminQuizzesView({ trainings, modo = "quiz", somenteDosTreinamentos = false }: AdminQuizzesViewProps) {
   const ehProva = modo === "prova";
   const nome = ehProva ? "prova final" : "quiz";
   const queryClient = useQueryClient();
@@ -57,7 +59,9 @@ export default function AdminQuizzesView({ trainings, modo = "quiz" }: AdminQuiz
   const termo = busca.trim().toLowerCase();
   // O tipo do formulário pode ser trocado na edição (ex.: um quiz antigo sem aula que caiu em "Provas finais").
   const formProva = form.tipo === "prova";
-  const doModo = quizzes.filter((q) => (ehProva ? !q.aula_id : !!q.aula_id));
+  const doModo = quizzes
+    .filter((q) => !somenteDosTreinamentos || trainings.some((t) => t.id === q.treinamento_id))
+    .filter((q) => (ehProva ? !q.aula_id : !!q.aula_id));
   const lista = doModo.filter((q) => !termo || q.titulo.toLowerCase().includes(termo) || q.treinamento.toLowerCase().includes(termo));
   // Cada treinamento tem no máximo uma prova final.
   const provaExistente = formProva && form.treinamentoId

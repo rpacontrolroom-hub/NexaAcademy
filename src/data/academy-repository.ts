@@ -56,7 +56,7 @@ export interface Perfil {
   email: string;
   cargo: string | null;
   avatar_url: string | null;
-  perfil: "usuario" | "administrador";
+  perfil: "usuario" | "administrador" | "professor";
   status: "ativo" | "inativo";
   ultimo_acesso: string | null;
   created_at: string;
@@ -166,6 +166,11 @@ export interface Treinamento {
   status: "ativo" | "inativo";
   /** Ativo, mas fora do catálogo dos alunos. */
   naoListado: boolean;
+  /** Quem criou (professor ou admin). */
+  createdBy: string | null;
+  /** Treinamento de professor passa por aprovação de um admin antes de aparecer aos alunos. */
+  aprovacao: "em_analise" | "aprovado" | "recusado";
+  aprovacaoMotivo: string | null;
   alunos: number;
 }
 
@@ -173,7 +178,7 @@ export async function fetchTreinamentos(): Promise<Treinamento[]> {
   const rows = check(
     await supabase
       .from("treinamentos")
-      .select("id, slug, titulo, descricao, nivel, duracao_minutos, capa_url, icone, gradiente_inicio, gradiente_fim, status, nao_listado, categoria_id, categorias(nome), matriculas(count)")
+      .select("id, slug, titulo, descricao, nivel, duracao_minutos, capa_url, icone, gradiente_inicio, gradiente_fim, status, nao_listado, created_by, aprovacao, aprovacao_motivo, categoria_id, categorias(nome), matriculas(count)")
       .order("created_at", { ascending: false }),
   );
   return rows.map((t: any) => ({
@@ -191,6 +196,9 @@ export async function fetchTreinamentos(): Promise<Treinamento[]> {
     desc: t.descricao ?? "",
     status: t.status,
     naoListado: !!t.nao_listado,
+    createdBy: t.created_by ?? null,
+    aprovacao: t.aprovacao ?? "aprovado",
+    aprovacaoMotivo: t.aprovacao_motivo ?? null,
     alunos: t.matriculas?.[0]?.count ?? 0,
   }));
 }
@@ -854,6 +862,12 @@ export async function salvarTreinamento(draft: TrainingDraft, categoriaId: strin
 
   await logAtividade(treinamentoId ? `Treinamento atualizado: ${base.titulo}` : `Novo treinamento criado: ${base.titulo}`, "treinamentos", id);
   return id;
+}
+
+/** Admin aprova (aparece para os alunos) ou recusa (volta para o professor ajustar, com o motivo). */
+export async function definirAprovacaoTreinamento(id: string, titulo: string, aprovacao: "aprovado" | "recusado", motivo?: string) {
+  check(await supabase.from("treinamentos").update({ aprovacao, aprovacao_motivo: aprovacao === "recusado" ? motivo?.trim() || null : null }).eq("id", id));
+  await logAtividade(`Treinamento ${aprovacao === "aprovado" ? "aprovado" : "recusado"}: ${titulo}`, "treinamentos", id);
 }
 
 export async function excluirTreinamento(id: string, titulo: string) {
