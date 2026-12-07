@@ -304,7 +304,7 @@ html[data-tema="oceano"][data-tom="claro"] .lesson-side-count { color: #0b4aa0; 
 html[data-tema="oceano"][data-tom="claro"] .lesson-reading-end { color: #3d5876; background: rgba(255, 255, 255, 0.7); border-color: var(--oc-hairline); }
 html[data-tema="oceano"][data-tom="claro"] .lesson-doc-frame { background: #fff; border-color: var(--oc-hairline); box-shadow: 0 24px 50px -28px rgba(11, 37, 69, 0.45); }
 html[data-tema="oceano"][data-tom="claro"] .lesson-complete-button { color: #4a6584; background: rgba(255, 255, 255, 0.8); border-color: var(--oc-hairline-hi); }
-html[data-tema="oceano"][data-tom="claro"] .lesson-complete-button.ready { color: #fff; }
+html[data-tema="oceano"][data-tom="claro"] .lesson-complete-button.ready { color: #fff; border: 0; background: linear-gradient(135deg, #3fcf8e, #1f8a5b); }
 html[data-tema="oceano"][data-tom="claro"] .lesson-complete-button.done { color: #1f8a5b; background: rgba(62, 207, 142, 0.12); border-color: rgba(31, 138, 91, 0.35); }
 html[data-tema="oceano"][data-tom="claro"] .lesson-skip-warning,
 html[data-tema="oceano"][data-tom="claro"] .course-conclusion-pending { color: #7a5600; background: rgba(242, 199, 68, 0.14); border-color: rgba(214, 160, 20, 0.4); }

@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
-  FileText,
   AlertTriangle,
   Maximize2,
   Minimize2,
@@ -23,10 +22,10 @@ import { PERCENTUAL_MINIMO_VIDEO, useProgressoVideo } from "@/hooks/use-progress
 import LessonComments from "@/views/academy/components/LessonComments";
 import TextLessonContent, { minutosDeLeitura } from "@/views/academy/components/TextLessonContent";
 import * as repo from "@/data/academy-repository";
-import { downloadDireto, driveFileId, embedDocumento, formatBytes, linkValido, youtubeId } from "@/lib/format";
-import { baixarArquivoDrive } from "@/lib/drive-client";
+import { driveFileId, embedDocumento, formatBytes, youtubeId } from "@/lib/format";
 import type { ProgressoPdf } from "@/views/academy/components/PdfViewer";
 import DriveViewer from "./DriveViewer";
+import MaterialRow from "./MaterialRow";
 import type { LessonDetail } from "@/models/lesson-detail";
 
 interface LessonDetailViewProps {
@@ -93,7 +92,7 @@ const lessonDetailCss = `
 const extraLessonCss = `
   .lesson-player-shell { display:flex; flex-direction:column; margin:16px; overflow:hidden; background:#000; border-radius:9px; }
   .lesson-player { position:relative; aspect-ratio:16/9; overflow:hidden; background:#000; }
-  .lesson-player-shield { position:absolute; top:0; left:0; right:0; height:64px; z-index:2; }
+  .lesson-player-shield { position:absolute; top:0; left:0; right:160px; height:64px; z-index:2; }
   .lesson-player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
   .lesson-player-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:40px; padding:0 8px 0 14px; background:#0f0f0f; border-top:1px solid #222; color:#ddd; }
   .lesson-player-bar-title { overflow:hidden; font-size:12px; white-space:nowrap; text-overflow:ellipsis; }
@@ -127,13 +126,6 @@ const extraLessonCss = `
   .lesson-open-link { display:inline-flex; align-items:center; gap:7px; margin-top:14px; padding:9px 14px; color:#fff; background:#111; border-radius:7px; font-size:11.5px; font-weight:600; text-decoration:none; }
   .lesson-material-row a { color:inherit; }
 `;
-
-/** O Storage do Supabase força o download com `?download=<nome>`; mantém a extensão original. */
-function linkDownload(url: string, titulo: string) {
-  const extensao = url.split("?")[0].match(/\.[a-z0-9]+$/i)?.[0] ?? "";
-  const nome = titulo.toLowerCase().endsWith(extensao.toLowerCase()) ? titulo : `${titulo}${extensao}`;
-  return `${url}${url.includes("?") ? "&" : "?"}download=${encodeURIComponent(nome)}`;
-}
 
 export default function LessonDetailView({ userId, course: treinamento, matricula, lessonId, onBack, onNavigate, onFinish }: LessonDetailViewProps) {
   const queryClient = useQueryClient();
@@ -457,30 +449,7 @@ export default function LessonDetailView({ userId, course: treinamento, matricul
             <h2 className="lesson-detail-side-title">Materiais da aula <Download size={15} /></h2>
             {aula?.materiais?.length ? (
               <div className="lesson-material-list">
-                {aula.materiais.map((material) => (
-                  <div className="lesson-material-row" key={material.id}>
-                    <FileText size={14} />
-                    {material.arquivo_url && linkValido(material.arquivo_url) ? <a href={material.arquivo_url} target="_blank" rel="noreferrer">{material.titulo}</a> : <span>{material.titulo}</span>}
-                    <span className="lesson-material-size">{formatBytes(material.tamanho_bytes)}</span>
-                    {/* Storage (antigo) e Drive/Docs/Slides baixam direto; outros links abrem em nova aba. O nome continua abrindo o arquivo. */}
-                    {!material.arquivo_url || !linkValido(material.arquivo_url)
-                      ? <Download size={13} style={{ opacity: .3 }} />
-                      : material.arquivo_url.includes("/storage/v1/object/")
-                        ? <a href={linkDownload(material.arquivo_url, material.titulo)} aria-label={`Baixar ${material.titulo}`}><Download size={13} /></a>
-                        : downloadDireto(material.arquivo_url)
-                          ? <a
-                              href={downloadDireto(material.arquivo_url)!}
-                              onClick={(e) => {
-                                // Baixa pelo servidor (conta de serviço, sem login do Google); se falhar, segue o link do Drive.
-                                const id = driveFileId(material.arquivo_url);
-                                if (!id) return;
-                                e.preventDefault();
-                                baixarArquivoDrive(id).catch(() => window.open(downloadDireto(material.arquivo_url)!, "_blank"));
-                              }}
-                              aria-label={`Baixar ${material.titulo}`} title="Baixar"><Download size={13} /></a>
-                          : <a href={material.arquivo_url} target="_blank" rel="noreferrer" aria-label={`Abrir ${material.titulo}`}><ExternalLink size={13} /></a>}
-                  </div>
-                ))}
+                {aula.materiais.map((material) => <MaterialRow key={material.id} material={material} />)}
               </div>
             ) : <div className="lesson-no-material">Nenhum material disponível para esta aula.</div>}
           </section>

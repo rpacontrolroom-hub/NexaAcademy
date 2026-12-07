@@ -349,6 +349,41 @@ export async function fetchMateriaisDosModulos(moduloIds: string[]): Promise<Rec
   return porModulo;
 }
 
+/** Materiais do treinamento agrupados por módulo (aba Materiais do curso):
+ *  primeiro os do módulo, depois os de cada aula publicada, na ordem do curso. */
+export interface MateriaisDoModulo {
+  moduloId: string;
+  titulo: string;
+  materiais: (MaterialBanco & { aula: string | null })[];
+}
+
+export async function fetchMateriaisDoTreinamento(treinamentoId: string): Promise<MateriaisDoModulo[]> {
+  const modulos = check(
+    await supabase
+      .from("modulos")
+      .select("id, ordem, titulo, aulas(ordem, titulo, status, aula_materiais(id, titulo, arquivo_url, tamanho_bytes, ordem))")
+      .eq("treinamento_id", treinamentoId)
+      .eq("aulas.status", "publicado")
+      .order("ordem")
+      .order("ordem", { referencedTable: "aulas" }),
+  ) as any[];
+  const doModulo = await fetchMateriaisDosModulos(modulos.map((m) => m.id));
+  return modulos
+    .map((m) => ({
+      moduloId: m.id as string,
+      titulo: m.titulo as string,
+      materiais: [
+        ...(doModulo[m.id] ?? []).map((mt) => ({ ...mt, aula: null })),
+        ...(m.aulas ?? []).flatMap((a: any) =>
+          [...(a.aula_materiais ?? [])]
+            .sort((x: any, y: any) => x.ordem - y.ordem)
+            .map((mt: any) => ({ id: mt.id, titulo: mt.titulo, arquivo_url: mt.arquivo_url, tamanho_bytes: mt.tamanho_bytes, aula: a.titulo as string })),
+        ),
+      ],
+    }))
+    .filter((m) => m.materiais.length > 0);
+}
+
 // As funções abaixo vêm da migration 20260929040000_seguranca_progresso.sql. Enquanto ela
 // não é aplicada, o app usa a gravação direta antiga (a função ainda não existe no banco).
 function funcaoAusente(error: { code?: string; message: string } | null) {

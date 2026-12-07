@@ -10,6 +10,7 @@ export const keys = {
   treinamentos: ["treinamentos"] as const,
   matriculas: (userId?: string) => ["matriculas", userId] as const,
   conteudo: (treinamentoId?: string | null) => ["conteudo", treinamentoId] as const,
+  materiaisTreinamento: (treinamentoId?: string | null) => ["materiais-treinamento", treinamentoId] as const,
   concluidas: (userId?: string, treinamentoId?: string | null) => ["concluidas", userId, treinamentoId] as const,
   aula: (aulaId?: string | null) => ["aula", aulaId] as const,
   comentarios: (aulaId?: string | null) => ["comentarios", aulaId] as const,
@@ -53,6 +54,10 @@ export function useMatriculas(userId?: string) {
 
 export function useConteudo(treinamentoId?: string | null) {
   return useQuery({ queryKey: keys.conteudo(treinamentoId), queryFn: () => repo.fetchConteudoTreinamento(treinamentoId!), enabled: !!treinamentoId });
+}
+
+export function useMateriaisDoTreinamento(treinamentoId?: string | null, enabled = true) {
+  return useQuery({ queryKey: keys.materiaisTreinamento(treinamentoId), queryFn: () => repo.fetchMateriaisDoTreinamento(treinamentoId!), enabled: !!treinamentoId && enabled });
 }
 
 export function useAulasConcluidas(userId: string | undefined, treinamentoId: string | null | undefined) {

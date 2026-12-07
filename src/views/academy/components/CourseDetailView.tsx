@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 
 import { courseController } from "@/controllers/course-controller";
-import { useAvaliacaoDoTreinamento, useCursoDetalhe } from "@/hooks/use-academy";
+import { useAvaliacaoDoTreinamento, useCursoDetalhe, useMateriaisDoTreinamento } from "@/hooks/use-academy";
+import MaterialRow, { materialCss } from "@/views/academy/components/MaterialRow";
 import QuizPlayer from "@/views/academy/components/QuizPlayer";
 import CourseConclusion from "@/views/academy/components/CourseConclusion";
 import type { Matricula, Treinamento } from "@/data/academy-repository";
@@ -387,16 +388,38 @@ export default function CourseDetailView({ userId, course: treinamento, matricul
           </div>
         )}
 
-        {activeTab === "materials" && (
-          <div className="course-detail-about">
-            <h3>Materiais de apoio</h3>
-            <p>Os materiais de cada aula ficam disponíveis no painel lateral ao abrir a aula.</p>
-          </div>
-        )}
+        {activeTab === "materials" && <MateriaisDoCurso treinamentoId={treinamento.id} />}
       </div>
 
       </>
       )}
     </section>
+  );
+}
+
+/** Aba Materiais: todos os materiais do curso, agrupados por módulo, para baixar sem abrir aula por aula. */
+function MateriaisDoCurso({ treinamentoId }: { treinamentoId: string }) {
+  const { data: grupos = [], isLoading } = useMateriaisDoTreinamento(treinamentoId);
+  return (
+    <div className="course-detail-about">
+      <style>{materialCss}</style>
+      <h3>Materiais de apoio</h3>
+      {isLoading ? (
+        <p>Carregando materiais...</p>
+      ) : grupos.length === 0 ? (
+        <div className="lesson-no-material">Este treinamento ainda não tem materiais de apoio.</div>
+      ) : (
+        grupos.map((g) => (
+          <div key={g.moduloId} style={{ marginTop: 16 }}>
+            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>{g.titulo}</div>
+            <div className="lesson-material-list">
+              {g.materiais.map((m) => (
+                <MaterialRow key={m.id} material={{ ...m, titulo: m.aula ? `${m.titulo} · ${m.aula}` : m.titulo }} />
+              ))}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
   );
 }

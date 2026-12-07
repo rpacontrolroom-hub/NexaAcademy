@@ -84,6 +84,19 @@ function nameFontSize(name: string): string {
   return `${Math.max(size, 2.4).toFixed(3)}cqw`;
 }
 
+/** O navegador usa o título da página como nome do PDF ao imprimir; troca só durante a impressão. */
+function baixarPdf(titulo: string) {
+  const anterior = document.title;
+  const nome = `Certificado - ${titulo}`.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+  document.title = nome;
+  const restaurar = () => {
+    document.title = anterior;
+    window.removeEventListener("afterprint", restaurar);
+  };
+  window.addEventListener("afterprint", restaurar);
+  window.print();
+}
+
 export default function CertificatePreviewModal({ recipientName, training, onClose }: CertificatePreviewModalProps) {
   const cargaHoraria = formatCertificateHours(training.cargaHorariaMinutos, training.cargaHoraria);
 
@@ -126,7 +139,7 @@ export default function CertificatePreviewModal({ recipientName, training, onClo
 
         <div className="certificate-actions nexa-no-print">
           <button className="certificate-action" type="button" onClick={onClose}><X size={15} /> Fechar</button>
-          <button className="certificate-action primary" type="button" onClick={() => window.print()}><Download size={15} /> Baixar PDF</button>
+          <button className="certificate-action primary" type="button" onClick={() => baixarPdf(training.titulo)}><Download size={15} /> Baixar PDF</button>
         </div>
       </div>
     </div>

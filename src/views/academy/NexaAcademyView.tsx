@@ -39,7 +39,7 @@ import {
   CheckCircle2, Lock, Star, X, Send, BookOpen, Code2, Workflow,
   Database, Network, Cpu, ShieldCheck, Users, Layers, Video,
   HelpCircle, ClipboardCheck, ScrollText, Shield, ArrowLeft, TrendingUp,
-  PlusCircle, Folder, LogOut, MoreHorizontal, ImagePlus, Moon, Sun, LayoutGrid, Heart, Cog, Bookmark, ArrowRight
+  PlusCircle, Folder, LogOut, MoreHorizontal, ImagePlus, Moon, Sun, LayoutGrid, Heart, Cog, Bookmark, ArrowRight, ArrowUp, ArrowDown
 } from "lucide-react";
 
 const css = `
@@ -267,7 +267,7 @@ const css = `
   .nexa-trilha-done-badge { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; background:#e7f4ec; color:#2d7147; font-size:11px; font-weight:700; letter-spacing:0; text-transform:none; }
   .nexa-trilha-done-button { display:inline-flex; align-items:center; gap:7px; flex-shrink:0; padding:11px 20px; border-radius:6px; background:#2d7147; color:#fff; font-size:13px; font-weight:600; }
   .nexa-trilha-card-button { width:100%; justify-content:center; margin-top:14px; }
-  .nexa-trilha-cover { display:block; width:calc(100% + 36px); aspect-ratio:16/9; margin:-18px -18px 14px; object-fit:cover; background:#f1f1f1; }
+  .nexa-trilha-cover { display:block; width:calc(100% + 36px); max-width:none; height:auto; aspect-ratio:16/9; margin:-18px -18px 14px; object-fit:cover; background:#f1f1f1; }
 
   /* Right column items */
   .nexa-side-item { display:flex; gap:10px; padding: 10px; border-radius:10px; align-items:flex-start; }
@@ -854,6 +854,26 @@ export default function NexaAcademy() {
       modulos: [...prev.modulos, { titulo: `Módulo ${prev.modulos.length + 1}`, imagem: "", materiais: [], itens: [novoItem()] }],
     }));
   }
+  function moverModulo(mIdx, direcao) {
+    setNovoTreino((prev) => {
+      const destino = mIdx + direcao;
+      if (destino < 0 || destino >= prev.modulos.length) return prev;
+      const arr = [...prev.modulos];
+      [arr[mIdx], arr[destino]] = [arr[destino], arr[mIdx]];
+      return { ...prev, modulos: arr };
+    });
+  }
+  function moverItem(mIdx, iIdx, direcao) {
+    setNovoTreino((prev) => {
+      const itens = [...prev.modulos[mIdx].itens];
+      const destino = iIdx + direcao;
+      if (destino < 0 || destino >= itens.length) return prev;
+      [itens[iIdx], itens[destino]] = [itens[destino], itens[iIdx]];
+      const arr = [...prev.modulos];
+      arr[mIdx] = { ...arr[mIdx], itens };
+      return { ...prev, modulos: arr };
+    });
+  }
   function removeModulo(mIdx) {
     setNovoTreino((prev) => ({
       ...prev,
@@ -954,7 +974,7 @@ export default function NexaAcademy() {
     );
     setSalvandoTreino(false);
     if (ok) {
-      invalidar(keys.treinamentos, keys.categorias, keys.adminResumo, keys.logs, ["conteudo"], ["aula"], ["quizzes"]);
+      invalidar(keys.treinamentos, keys.categorias, keys.adminResumo, keys.logs, ["conteudo"], ["aula"], ["quizzes"], ["materiais-treinamento"]);
       resetTreinoModal();
     }
   }
@@ -2261,6 +2281,18 @@ export default function NexaAcademy() {
                       />
                       <RequiredMark />
                       {novoTreino.modulos.length > 1 && (
+                        <>
+                          <button type="button" onClick={() => moverModulo(mIdx, -1)} disabled={mIdx === 0} title="Subir módulo" aria-label="Subir módulo"
+                            style={{ background: "transparent", border: "none", color: palette.textFaint, cursor: mIdx === 0 ? "not-allowed" : "pointer", opacity: mIdx === 0 ? 0.3 : 1, padding: 2 }}>
+                            <ArrowUp size={15} />
+                          </button>
+                          <button type="button" onClick={() => moverModulo(mIdx, 1)} disabled={mIdx === novoTreino.modulos.length - 1} title="Descer módulo" aria-label="Descer módulo"
+                            style={{ background: "transparent", border: "none", color: palette.textFaint, cursor: mIdx === novoTreino.modulos.length - 1 ? "not-allowed" : "pointer", opacity: mIdx === novoTreino.modulos.length - 1 ? 0.3 : 1, padding: 2 }}>
+                            <ArrowDown size={15} />
+                          </button>
+                        </>
+                      )}
+                      {novoTreino.modulos.length > 1 && (
                         <button
                           type="button"
                           onClick={() => removeModulo(mIdx)}
@@ -2354,14 +2386,24 @@ export default function NexaAcademy() {
                                 <span>Item {iIdx + 1}</span>
                               </div>
                               {m.itens.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => removeItem(mIdx, iIdx)}
-                                  style={{ background: "transparent", border: "none", color: palette.textFaint, cursor: "pointer", padding: 2 }}
-                                  aria-label="Remover item"
-                                >
-                                  <X size={13} />
-                                </button>
+                                <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+                                  <button type="button" onClick={() => moverItem(mIdx, iIdx, -1)} disabled={iIdx === 0} title="Subir item" aria-label="Subir item"
+                                    style={{ background: "transparent", border: "none", color: palette.textFaint, cursor: iIdx === 0 ? "not-allowed" : "pointer", opacity: iIdx === 0 ? 0.3 : 1, padding: 2 }}>
+                                    <ArrowUp size={13} />
+                                  </button>
+                                  <button type="button" onClick={() => moverItem(mIdx, iIdx, 1)} disabled={iIdx === m.itens.length - 1} title="Descer item" aria-label="Descer item"
+                                    style={{ background: "transparent", border: "none", color: palette.textFaint, cursor: iIdx === m.itens.length - 1 ? "not-allowed" : "pointer", opacity: iIdx === m.itens.length - 1 ? 0.3 : 1, padding: 2 }}>
+                                    <ArrowDown size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeItem(mIdx, iIdx)}
+                                    style={{ background: "transparent", border: "none", color: palette.textFaint, cursor: "pointer", padding: 2 }}
+                                    aria-label="Remover item"
+                                  >
+                                    <X size={13} />
+                                  </button>
+                                </div>
                               )}
                             </div>
                             <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
