@@ -11,7 +11,7 @@ import { buscarDuracaoYoutube } from "@/lib/youtube-duracao";
 import { useAuth } from "@/hooks/use-auth";
 import {
   keys, usePerfil, useCategorias, useTreinamentos, useMatriculas, useFavoritos, useTrilhas,
-  useMeuResumo, useMeusCertificados, useUsuarios, useAdminResumo,
+  useMeuResumo, useMeusCertificados, useUsuarios, useAdminResumo, usePerfisConteudo,
   useHorasMensais, useTopTreinamentos, useQuizzesAdmin,
 } from "@/hooks/use-academy";
 import * as repo from "@/data/academy-repository";
@@ -28,6 +28,7 @@ import AdminSetPasswordModal from "@/views/academy/components/AdminSetPasswordMo
 import ForcePasswordChange from "@/views/academy/components/ForcePasswordChange";
 import AdminCertificatesView from "@/views/academy/components/AdminCertificatesView";
 import AdminTrilhasView from "@/views/academy/components/AdminTrilhasView";
+import AdminPerfisView from "@/views/academy/components/AdminPerfisView";
 import AdminQuizzesView from "@/views/academy/components/AdminQuizzesView";
 import { PeixeIcone } from "@/views/academy/components/FishLoader";
 import RequiredMark from "@/components/RequiredMark";
@@ -444,7 +445,10 @@ const userNavItems = [
 
 const adminNavItems = [
   { key: "admin-dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { key: "admin-usuarios", label: "Usuários", icon: Users },
+  {
+    key: "admin-usuarios", label: "Usuários", icon: Users,
+    children: [{ key: "admin-perfis", label: "Perfis de conteúdo", icon: Layers }],
+  },
   {
     key: "admin-treinamentos", label: "Treinamentos", icon: GraduationCap,
     children: [
@@ -656,6 +660,12 @@ export default function NexaAcademy() {
   const { data: meuResumo } = useMeuResumo(userId);
   const { data: meusTreinamentos = [] } = useMeusCertificados(userId);
   const { data: usuariosDb = [] } = useUsuarios(inAdmin);
+  const { data: perfisConteudo = [] } = usePerfisConteudo(inAdmin);
+  const usuariosPorPerfil = useMemo(() => {
+    const total = {};
+    usuariosDb.forEach((u) => { if (u.perfil_conteudo_id) total[u.perfil_conteudo_id] = (total[u.perfil_conteudo_id] ?? 0) + 1; });
+    return total;
+  }, [usuariosDb]);
   const { data: adminResumo } = useAdminResumo(inAdmin);
   const { data: horasMensais = [] } = useHorasMensais(inAdmin);
   const { data: topCourses = [] } = useTopTreinamentos(inAdmin);
@@ -670,7 +680,8 @@ export default function NexaAcademy() {
   const catalogo = useMemo(() => courses.filter((t) => !t.naoListado), [courses]);
   // Só aparecem no filtro as categorias que têm algum treinamento no catálogo.
   const categories = useMemo(() => ["Todos", ...categoriasDb.map((c) => c.nome).filter((nome) => catalogo.some((t) => t.cat === nome))], [categoriasDb, catalogo]);
-  const trilhas = useMemo(() => repo.montarTrilhas(trilhasDb, matriculas, (cor) => palette[cor] ?? cor ?? palette.cyan), [trilhasDb, matriculas]);
+  // O RLS remove as etapas de treinamentos fora do perfil do aluno; trilha que ficou sem etapa não aparece.
+  const trilhas = useMemo(() => repo.montarTrilhas(trilhasDb.filter((t) => t.etapas.length > 0), matriculas, (cor) => palette[cor] ?? cor ?? palette.cyan), [trilhasDb, matriculas]);
   const trilhaAtual = trilhas[Math.min(selectedTrilha, trilhas.length - 1)];
   // Dashboard: trilha iniciada (algum treinamento dela com matrícula) e ainda não concluída,
   // escolhendo a de atividade mais recente.
@@ -696,6 +707,7 @@ export default function NexaAcademy() {
     email: u.email,
     perfil: u.perfil === "administrador" ? "Administrador" : "Usuário",
     perfilDb: u.perfil,
+    perfilConteudoId: u.perfil_conteudo_id ?? "",
     status: u.status,
     acesso: timeAgo(u.ultimo_acesso),
     foto: u.avatar_url,
@@ -754,9 +766,9 @@ export default function NexaAcademy() {
     }
   }
 
-  async function alterarUsuario(u, patch) {
+  async function alterarUsuario(u, patch, permitirProprio = false) {
     setMenuUsuarioId(null);
-    if (u.id === userId) return toast.error("Você não pode alterar o seu próprio perfil ou status.");
+    if (u.id === userId && !permitirProprio) return toast.error("Você não pode alterar o seu próprio perfil ou status.");
     const ok = await executar(() => repo.atualizarUsuario(u.id, patch), "Usuário atualizado");
     if (ok) invalidar(keys.usuarios, keys.adminResumo);
   }
@@ -1731,7 +1743,7 @@ export default function NexaAcademy() {
               </div>
               <div className="nexa-card" style={{ padding: 18 }}>
                 <table className="nexa-table">
-                  <thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th>Último acesso</th><th></th></tr></thead>
+                  <thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Perfil de conteúdo</th><th>Status</th><th>Último acesso</th><th></th></tr></thead>
                   <tbody>
                     {adminUsers.map((u) => (
                       <tr key={u.id}>
@@ -1743,6 +1755,22 @@ export default function NexaAcademy() {
                         </td>
                         <td style={{ color: palette.textMuted }}>{u.email}</td>
                         <td>{u.perfil}</td>
+                        <td>
+                          {u.perfilDb === "administrador" ? (
+                            <span style={{ color: palette.textFaint, fontSize: 12 }}>Vê tudo (admin)</span>
+                          ) : (
+                            <select
+                              className="nexa-input"
+                              aria-label={`Perfil de conteúdo de ${u.name}`}
+                              style={{ minWidth: 150, padding: "5px 8px", fontSize: 12 }}
+                              value={u.perfilConteudoId}
+                              onChange={(e) => alterarUsuario(u, { perfil_conteudo_id: e.target.value || null }, true)}
+                            >
+                              <option value="">Sem perfil (vê tudo)</option>
+                              {perfisConteudo.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+                            </select>
+                          )}
+                        </td>
                         <td><span className="nexa-status-dot" style={{ background: u.status === "ativo" ? palette.green : palette.textFaint }} />{u.status === "ativo" ? "Ativo" : "Inativo"}</td>
                         <td style={{ color: palette.textFaint }}>{u.acesso}</td>
                         <td style={{ position: "relative", textAlign: "right" }}>
@@ -1893,6 +1921,7 @@ export default function NexaAcademy() {
 
           {/* ---------- ADMIN: TRILHAS ---------- */}
           {mode === "admin" && adminActive === "admin-trilhas" && <AdminTrilhasView trainings={adminTrainings} />}
+          {mode === "admin" && adminActive === "admin-perfis" && <AdminPerfisView trainings={adminTrainings} usuariosPorPerfil={usuariosPorPerfil} />}
 
           {/* ---------- ADMIN: QUIZZES ---------- */}
           {mode === "admin" && adminActive === "admin-quizzes" && <AdminQuizzesView key="quiz" modo="quiz" trainings={adminTrainings} />}
@@ -1901,7 +1930,7 @@ export default function NexaAcademy() {
           {mode === "admin" && adminActive === "admin-provas" && <AdminQuizzesView key="prova" modo="prova" trainings={adminTrainings} />}
 
           {/* ---------- ADMIN: outras seções (placeholder) ---------- */}
-          {mode === "admin" && !["admin-dashboard", "admin-usuarios", "admin-treinamentos", "admin-certificados", "admin-trilhas", "admin-quizzes", "admin-provas"].includes(adminActive) && (
+          {mode === "admin" && !["admin-dashboard", "admin-usuarios", "admin-perfis", "admin-treinamentos", "admin-certificados", "admin-trilhas", "admin-quizzes", "admin-provas"].includes(adminActive) && (
             <AdminPlaceholder
               title={adminNavFlat.find((n) => n.key === adminActive)?.label || ""}
               icon={adminNavFlat.find((n) => n.key === adminActive)?.icon || Folder}

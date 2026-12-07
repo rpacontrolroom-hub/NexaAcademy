@@ -62,6 +62,8 @@ export interface Perfil {
   created_at: string;
   /** Senha definida pelo admin: o usuário precisa criar a própria no próximo acesso. */
   trocar_senha?: boolean;
+  /** Perfil de conteúdo (quais treinamentos o aluno vê). Null = sem restrição. */
+  perfil_conteudo_id?: string | null;
 }
 
 export async function fetchMeuPerfil(userId: string): Promise<Perfil | null> {
@@ -607,7 +609,8 @@ export async function fetchMeusCertificados(userId: string): Promise<Certificate
     supabase.from("certificados").select("id, treinamento_id, codigo, aproveitamento, emitido_em").eq("user_id", userId),
   ]);
   const certs = new Map(check(certificados).map((c: any) => [c.treinamento_id, c]));
-  return check(matriculas).map((m: any) => {
+  // Treinamento fora do perfil de conteúdo do aluno volta sem dados (RLS): não entra na lista.
+  return check(matriculas).filter((m: any) => m.treinamentos).map((m: any) => {
     const cert: any = certs.get(m.treinamento_id);
     return {
       treinamentoId: m.treinamento_id,
@@ -828,7 +831,7 @@ export async function fetchUsuarios(): Promise<Perfil[]> {
   return check(await supabase.from("profiles").select("*").order("created_at", { ascending: false })) as Perfil[];
 }
 
-export async function atualizarUsuario(id: string, patch: Partial<Pick<Perfil, "perfil" | "status">>) {
+export async function atualizarUsuario(id: string, patch: Partial<Pick<Perfil, "perfil" | "status" | "perfil_conteudo_id">>) {
   check(await supabase.from("profiles").update(patch).eq("id", id));
 }
 
@@ -845,6 +848,72 @@ export async function convidarUsuario(nome: string, email: string) {
   });
   if (error) throw new Error(error.message);
   await logAtividade(`Usuário convidado: ${nome.trim()}`, "profiles");
+}
+
+/* ---------------- Admin: perfis de conteúdo ---------------- */
+/** Perfil de conteúdo: define quais treinamentos o aluno enxerga. A regra é aplicada
+ *  no banco (RLS, função pode_ver_treinamento); aqui só se lê e grava a configuração. */
+export interface PerfilConteudo {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  acesso_total: boolean;
+  padrao: boolean;
+  treinamentoIds: string[];
+}
+
+export async function fetchPerfisConteudo(): Promise<PerfilConteudo[]> {
+  const rows = check(
+    await supabase
+      .from("perfis_conteudo")
+      .select("id, nome, descricao, acesso_total, padrao, perfil_conteudo_treinamentos(treinamento_id)")
+      .order("created_at"),
+  );
+  return rows.map((p: any) => ({
+    id: p.id,
+    nome: p.nome,
+    descricao: p.descricao,
+    acesso_total: p.acesso_total,
+    padrao: p.padrao,
+    treinamentoIds: (p.perfil_conteudo_treinamentos ?? []).map((t: any) => t.treinamento_id as string),
+  }));
+}
+
+export async function salvarPerfilConteudo(perfil: {
+  id?: string;
+  nome: string;
+  descricao: string;
+  acesso_total: boolean;
+  padrao: boolean;
+  treinamentoIds: string[];
+}) {
+  const dados = { nome: perfil.nome.trim(), descricao: perfil.descricao.trim() || null, acesso_total: perfil.acesso_total };
+  let id = perfil.id;
+  if (id) check(await supabase.from("perfis_conteudo").update(dados).eq("id", id));
+  else id = check(await supabase.from("perfis_conteudo").insert(dados).select("id").single()).id as string;
+
+  // Só um perfil padrão: desmarca o anterior antes de marcar este (índice único parcial).
+  if (perfil.padrao) {
+    check(await supabase.from("perfis_conteudo").update({ padrao: false }).eq("padrao", true).neq("id", id));
+    check(await supabase.from("perfis_conteudo").update({ padrao: true }).eq("id", id));
+  } else {
+    check(await supabase.from("perfis_conteudo").update({ padrao: false }).eq("id", id));
+  }
+
+  // Acesso total ignora a lista; guarda vazia para não confundir ao desmarcar depois.
+  const ids = perfil.acesso_total ? [] : [...new Set(perfil.treinamentoIds)];
+  const atuais = check(await supabase.from("perfil_conteudo_treinamentos").select("treinamento_id").eq("perfil_id", id)).map((r: any) => r.treinamento_id as string);
+  const remover = atuais.filter((t) => !ids.includes(t));
+  const incluir = ids.filter((t) => !atuais.includes(t));
+  if (remover.length) check(await supabase.from("perfil_conteudo_treinamentos").delete().eq("perfil_id", id).in("treinamento_id", remover));
+  if (incluir.length) check(await supabase.from("perfil_conteudo_treinamentos").insert(incluir.map((treinamento_id) => ({ perfil_id: id, treinamento_id }))));
+
+  await logAtividade(`Perfil de conteúdo ${perfil.id ? "atualizado" : "criado"}: ${dados.nome}`, "perfis_conteudo", id);
+}
+
+export async function excluirPerfilConteudo(id: string, nome: string) {
+  check(await supabase.from("perfis_conteudo").delete().eq("id", id));
+  await logAtividade(`Perfil de conteúdo excluído: ${nome}`, "perfis_conteudo", id);
 }
 
 /* ---------------- Admin: dashboard ---------------- */

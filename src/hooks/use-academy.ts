@@ -24,6 +24,7 @@ export const keys = {
   avaliacoesTreinamento: (treinamentoId?: string | null, userId?: string) => ["avaliacoes-treinamento", treinamentoId, userId] as const,
   meusCertificados: (userId?: string) => ["meus-certificados", userId] as const,
   usuarios: ["usuarios"] as const,
+  perfisConteudo: ["perfis-conteudo"] as const,
   adminResumo: ["admin-resumo"] as const,
   horasMensais: ["horas-mensais"] as const,
   topTreinamentos: ["top-treinamentos"] as const,
@@ -99,6 +100,10 @@ export function useMeusCertificados(userId?: string) {
 
 export function useUsuarios(enabled: boolean) {
   return useQuery({ queryKey: keys.usuarios, queryFn: repo.fetchUsuarios, enabled });
+}
+
+export function usePerfisConteudo(enabled: boolean) {
+  return useQuery({ queryKey: keys.perfisConteudo, queryFn: repo.fetchPerfisConteudo, enabled });
 }
 
 export function useAdminResumo(enabled: boolean) {
